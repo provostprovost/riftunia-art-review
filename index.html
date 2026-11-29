@@ -21,9 +21,9 @@
         <button class="btn btn-pill btn-redo-count" id="btnRedoFilter" title="Show only assets tagged Redo by Hand">
           <span>🎨</span> <span id="redoCount">0</span>
         </button>
-        <button class="btn btn-pill" id="btnOpenSettings" title="Google Sheet Sync & Export">
+        <button class="btn btn-pill" id="btnOpenSettings" title="Settings, Export &amp; Google Sheet">
           <span class="sync-dot" id="syncDot"></span>
-          <span>Sync</span>
+          <span>⚙️</span>
         </button>
       </div>
     </div>
@@ -283,16 +283,19 @@
           </div>
 
           <div class="notes-section">
-            <label class="field-label" for="feedbackNotes">Notes / Ideas</label>
+            <label class="field-label" for="feedbackNotes">Notes / Ideas (auto-saves)</label>
             <textarea id="feedbackNotes" rows="3" placeholder="e.g., Make eyes clearer, redraw hat silhouette by hand…"></textarea>
           </div>
 
-          <div class="submit-row">
-            <button class="btn btn-primary btn-save" id="btnSaveFeedback">Save &amp; Next →</button>
-            <button class="btn btn-secondary" id="btnSaveStay">Save</button>
-            <button class="btn btn-secondary hidden" id="btnClearFeedback" title="Clear saved review">Clear</button>
+          <div class="autosave-bar">
+            <span class="sync-status" id="inspectorSyncStatus">Tap a verdict above — saves automatically</span>
+            <button class="btn btn-small btn-secondary hidden" id="btnClearFeedback">Mark Unreviewed</button>
           </div>
-          <div class="sync-status" id="inspectorSyncStatus"></div>
+
+          <div class="submit-row">
+            <button class="btn btn-secondary btn-nav-step" id="btnPrevBottom">← Prev</button>
+            <button class="btn btn-primary btn-save" id="btnNextBottom">Next Asset →</button>
+          </div>
         </div>
       </div>
     </div>

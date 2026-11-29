@@ -62,6 +62,39 @@ function doPost(e) {
     const historySheet = ss.getSheetByName("History");
 
     const now = new Date().toISOString();
+    const values = feedbackSheet.getDataRange().getValues();
+    let foundRow = -1;
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][3]) === String(data.assetId)) {
+        foundRow = i + 1; // 1-indexed
+        break;
+      }
+    }
+
+    // Handle "mark unreviewed" / clear
+    if (data.action === "clear") {
+      if (foundRow > 0) {
+        feedbackSheet.deleteRow(foundRow);
+      }
+      if (historySheet) {
+        historySheet.appendRow([
+          now,
+          data.reviewer || "Reviewer",
+          data.category || "",
+          data.assetId || "",
+          data.assetName || "",
+          "Cleared (Unreviewed)",
+          "",
+          "",
+          "",
+          ""
+        ]);
+      }
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, cleared: true, timestamp: now }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     const row = [
       now,
       data.reviewer || "Reviewer",
@@ -81,15 +114,6 @@ function doPost(e) {
     }
 
     // 2. Upsert into Feedback sheet (match by Asset ID in col D)
-    const values = feedbackSheet.getDataRange().getValues();
-    let foundRow = -1;
-    for (let i = 1; i < values.length; i++) {
-      if (String(values[i][3]) === String(data.assetId)) {
-        foundRow = i + 1; // 1-indexed
-        break;
-      }
-    }
-
     if (foundRow > 0) {
       feedbackSheet.getRange(foundRow, 1, 1, row.length).setValues([row]);
     } else {

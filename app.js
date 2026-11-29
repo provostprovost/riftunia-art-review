@@ -465,7 +465,7 @@ function openInspectorById(cardId) {
   state.inspTags = new Set(fb.tags || []);
   document.getElementById("feedbackNotes").value = fb.notes || "";
   document.getElementById("inspectorSyncStatus").textContent =
-    fb.timestamp ? `Last saved ${new Date(fb.timestamp).toLocaleString()}` : "";
+    fb.timestamp ? `✓ Saved ${new Date(fb.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Tap a verdict above — saves automatically";
 
   updateInspectorFormUI();
   updateInspectorSprite();
@@ -473,6 +473,11 @@ function openInspectorById(cardId) {
 }
 
 function closeInspector() {
+  if (notesSaveTimer) {
+    clearTimeout(notesSaveTimer);
+    notesSaveTimer = null;
+    if (state.inspCard && state.inspVerdict) autoSaveInspectorFeedback(true);
+  }
   document.getElementById("inspectorModal").classList.add("hidden");
   state.inspCard = null;
 }
@@ -541,13 +546,35 @@ function updateInspectorFormUI() {
   }
 }
 
-async function saveInspectorFeedback(goNext) {
-  const c = state.inspCard;
-  if (!c) return;
-  if (!state.inspVerdict) {
-    showToast("Pick a verdict first (e.g., Redo by Hand or Looks Great)");
-    return;
+let notesSaveTimer = null;
+
+async function pushClearToSheet(card) {
+  const url = (state.settings.webhookUrl || "").trim();
+  if (!url) return { ok: false, reason: "no_url" };
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "clear",
+        reviewer: state.settings.reviewer || DEFAULT_REVIEWER,
+        category: card.category,
+        assetId: card.id,
+        assetName: card.name,
+      }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    updateSyncDot(false);
+    return { ok: true };
+  } catch (err) {
+    updateSyncDot(true);
+    return { ok: false, reason: String(err) };
   }
+}
+
+async function autoSaveInspectorFeedback(silentToast = false) {
+  const c = state.inspCard;
+  if (!c || !state.inspVerdict) return;
 
   const record = {
     verdict: state.inspVerdict,
@@ -562,28 +589,49 @@ async function saveInspectorFeedback(goNext) {
   saveFeedbackLocal();
   updateProgressHeader();
   refreshCardInGrid(c.id);
+  updateStageReviewButtons();
+  updateInspectorFormUI();
 
   const statusEl = document.getElementById("inspectorSyncStatus");
   if (state.settings.webhookUrl) {
-    statusEl.textContent = "Syncing to Google Sheet…";
+    statusEl.textContent = "Saving to Google Sheet…";
     const res = await pushToSheet(c, record);
     if (res.ok) {
-      statusEl.textContent = "Synced to Google Sheet ✓";
-      showToast(`Saved "${c.name}" to Sheet ✓`);
+      statusEl.textContent = "✓ Saved to Google Sheet";
+      if (!silentToast) showToast(`${record.verdict} — saved to Sheet ✓`);
     } else {
       if (!state.syncQueue.includes(c.id)) state.syncQueue.push(c.id);
       saveQueueLocal();
-      statusEl.textContent = "Saved on device (queued for Sheet sync)";
-      showToast("Saved on device (will sync later)");
+      statusEl.textContent = "✓ Saved on device (will sync later)";
     }
   } else {
-    statusEl.textContent = "Saved on device (connect Google Sheet in Sync)";
-    showToast(`Saved "${c.name}" ✓`);
+    statusEl.textContent = "✓ Saved automatically";
+    if (!silentToast) showToast(`${record.verdict} ✓`);
   }
+}
 
-  if (goNext) {
-    stepInspector(1);
+async function clearInspectorFeedback() {
+  const c = state.inspCard;
+  if (!c) return;
+  delete state.feedback[c.id];
+  saveFeedbackLocal();
+  updateProgressHeader();
+  refreshCardInGrid(c.id);
+  updateStageReviewButtons();
+  state.inspVerdict = "";
+  state.inspTags.clear();
+  document.getElementById("feedbackNotes").value = "";
+  updateInspectorFormUI();
+
+  const statusEl = document.getElementById("inspectorSyncStatus");
+  if (state.settings.webhookUrl) {
+    statusEl.textContent = "Removing from Google Sheet…";
+    const res = await pushClearToSheet(c);
+    statusEl.textContent = res.ok ? "Marked unreviewed ✓" : "Cleared on device";
+  } else {
+    statusEl.textContent = "Marked unreviewed";
   }
+  showToast("Marked unreviewed");
 }
 
 function refreshCardInGrid(cardId) {
@@ -1178,17 +1226,24 @@ function wireEvents() {
     if (state.inspCard) openCardInBattleStage(state.inspCard);
   };
 
-  // Feedback form buttons
+  // Feedback form buttons — instant auto-save on every tap!
   document.querySelectorAll(".verdict-btn").forEach((b) => {
     b.onclick = () => {
-      state.inspVerdict = b.dataset.verdict;
-      updateInspectorFormUI();
+      if (state.inspVerdict === b.dataset.verdict) {
+        // Tapping the active verdict toggles it off (marks unreviewed)
+        clearInspectorFeedback();
+      } else {
+        state.inspVerdict = b.dataset.verdict;
+        updateInspectorFormUI();
+        autoSaveInspectorFeedback(false);
+      }
     };
   });
   document.querySelectorAll("#priorityRow [data-priority]").forEach((b) => {
     b.onclick = () => {
       state.inspPriority = b.dataset.priority;
       updateInspectorFormUI();
+      autoSaveInspectorFeedback(true);
     };
   });
   document.querySelectorAll("#tagChips .tag-chip").forEach((b) => {
@@ -1196,24 +1251,35 @@ function wireEvents() {
       const t = b.dataset.tag;
       if (state.inspTags.has(t)) state.inspTags.delete(t);
       else state.inspTags.add(t);
+      // If she taps a tag before picking a verdict, default to "Needs Tweak" so it saves immediately
+      if (!state.inspVerdict) state.inspVerdict = "Needs Tweak";
       updateInspectorFormUI();
+      autoSaveInspectorFeedback(true);
     };
   });
-  document.getElementById("btnSaveFeedback").onclick = () => saveInspectorFeedback(true);
-  document.getElementById("btnSaveStay").onclick = () => saveInspectorFeedback(false);
-  document.getElementById("btnClearFeedback").onclick = () => {
-    if (!state.inspCard) return;
-    delete state.feedback[state.inspCard.id];
-    saveFeedbackLocal();
-    updateProgressHeader();
-    refreshCardInGrid(state.inspCard.id);
-    state.inspVerdict = "";
-    state.inspTags.clear();
-    document.getElementById("feedbackNotes").value = "";
-    document.getElementById("inspectorSyncStatus").textContent = "Cleared local review";
-    updateInspectorFormUI();
-    showToast("Cleared review");
+  const notesEl = document.getElementById("feedbackNotes");
+  notesEl.oninput = () => {
+    if (!state.inspVerdict && notesEl.value.trim()) {
+      state.inspVerdict = "Discuss";
+      updateInspectorFormUI();
+    }
+    if (notesSaveTimer) clearTimeout(notesSaveTimer);
+    document.getElementById("inspectorSyncStatus").textContent = "Typing…";
+    notesSaveTimer = setTimeout(() => {
+      notesSaveTimer = null;
+      autoSaveInspectorFeedback(true);
+    }, 600);
   };
+  notesEl.onblur = () => {
+    if (notesSaveTimer) {
+      clearTimeout(notesSaveTimer);
+      notesSaveTimer = null;
+      autoSaveInspectorFeedback(true);
+    }
+  };
+  document.getElementById("btnClearFeedback").onclick = clearInspectorFeedback;
+  document.getElementById("btnPrevBottom").onclick = () => stepInspector(-1);
+  document.getElementById("btnNextBottom").onclick = () => stepInspector(1);
 
   // Settings modal
   document.getElementById("btnOpenSettings").onclick = () => {

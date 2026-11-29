@@ -762,9 +762,22 @@ img, canvas {
   border-color: var(--gold);
 }
 
+.autosave-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+}
+
 .submit-row {
   display: flex;
   gap: 8px;
+}
+
+.btn-nav-step {
+  min-height: 46px;
+  padding: 10px 16px;
 }
 
 .btn-save {
